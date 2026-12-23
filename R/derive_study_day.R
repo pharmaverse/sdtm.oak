@@ -70,9 +70,9 @@ derive_study_day <- function(sdtm_in,
     )
   }
 
-  original_variables <- names(sdtm_in)
-
-  if (!identical(sdtm_in, dm_domain)) {
+  if (identical(sdtm_in, dm_domain)) {
+    ref_raw <- sdtm_in[[refdt]]
+  } else {
     dm_domain <- unique(dm_domain[c(merge_key, refdt)])
 
     check_refdt_uniqueness <- dm_domain |>
@@ -91,54 +91,41 @@ derive_study_day <- function(sdtm_in,
       ]
     }
 
-    sdtm_in <- sdtm_in |>
+    ref_raw <- as.data.frame(sdtm_in)[merge_key] |>
       dplyr::left_join(
         dm_domain,
         by = merge_key
       )
+    ref_raw <- ref_raw[[refdt]]
   }
 
-  # convert to character to verify the iso format
-  sdtm_in[[refdt]] <- as.character(sdtm_in[[refdt]])
-  sdtm_in[[tgdt]] <- as.character(sdtm_in[[tgdt]])
+  to_study_date <- function(x, var_name) {
+    # convert to character to verify the iso format
+    x_chr <- as.character(x)
+    # refdt/tgdt should be in ISO format, otherwise throw warning
+    parsed <- tryCatch(
+      as.Date(x_chr, "%Y-%m-%d"),
+      error = function(e) {
+        cli::cli_warn(
+          paste(
+            paste0("Encountered errors when converting ", var_name, " to dates."),
+            "The warning message is",
+            e$message
+          ),
+          call = NULL
+        )
+        x_chr
+      }
+    )
+    as.Date(parsed)
+  }
 
-  # refdt/tgdt should be in ISO format, otherwise throw warning
-  sdtm_in[[refdt]] <- tryCatch(
-    as.Date(sdtm_in[[refdt]], "%Y-%m-%d"),
-    error = function(e) {
-      cli::cli_warn(
-        paste(
-          "Encountered errors when converting refdt to dates.",
-          "The warning message is",
-          e$message
-        ),
-        call = NULL
-      )
-      sdtm_in[[refdt]]
-    }
-  )
-  sdtm_in[[tgdt]] <- tryCatch(
-    as.Date(sdtm_in[[tgdt]], "%Y-%m-%d"),
-    error = function(e) {
-      cli::cli_warn(
-        paste(
-          "Encountered errors when converting tgdt to dates.",
-          "The warning message is",
-          e$message
-        ),
-        call = NULL
-      )
-      sdtm_in[[tgdt]]
-    }
-  )
-
-  ref <- as.Date(sdtm_in[[refdt]])
-  tgt <- as.Date(sdtm_in[[tgdt]])
+  ref <- to_study_date(ref_raw, "refdt")
+  tgt <- to_study_date(sdtm_in[[tgdt]], "tgdt")
 
   # SDTMIG 4.4.4 Use of the Study Day Variables
   res <- ifelse(tgt >= ref, tgt - ref + 1L, tgt - ref)
 
-  sdtm_in <- sdtm_in[original_variables]
   sdtm_in[study_day_var] <- as.integer(res)
-  return(sdtm_in)
+  sdtm_in
 }
